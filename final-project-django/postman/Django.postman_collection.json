@@ -107,7 +107,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Postman demo — apartment\",\n  \"description\": \"Synthetic demonstration listing\",\n  \"city\": \"Berlin\",\n  \"district\": \"Mitte\",\n  \"postal_code\": \"10115\",\n  \"street\": \"Demoallee\",\n  \"house_number\": \"12\",\n  \"housing_type\": \"APARTMENT\",\n  \"rooms\": 2,\n  \"price_per_night\": \"99.00\",\n  \"is_active\": true\n}"
+              "raw": "{\n  \"title\": \"Postman demo — apartment\",\n  \"description\": \"Synthetic demonstration listing\",\n  \"city\": \"Berlin\",\n  \"district\": \"Mitte\",\n  \"postal_code\": \"10115\",\n  \"street\": \"Demoallee\",\n  \"house_number\": \"12\",\n  \"unit_number\": \"4B\",\n  \"housing_type\": \"APARTMENT\",\n  \"rooms\": 2,\n  \"price_per_night\": \"99.00\",\n  \"is_active\": true\n}"
             }
           },
           "event": [
@@ -118,7 +118,7 @@
                 "exec": [
                   "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
                   "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
-                  "pm.environment.set(\"listing_id\", pm.response.json().id);"
+                  "pm.environment.set(\"listing_id\", pm.response.json().id); pm.test(\"Owner receives private unit number\", () => pm.expect(pm.response.json().unit_number).to.eql(\"4B\"));"
                 ]
               }
             }
@@ -235,7 +235,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));"
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"No private unit number\", () => pm.expect(pm.response.json()).not.to.have.property(\"unit_number\"));"
                 ]
               }
             }
@@ -471,7 +472,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));"
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"Catalogue omits private unit numbers\", () => pm.response.json().results.forEach(x => pm.expect(x).not.to.have.property(\"unit_number\")));"
                 ]
               }
             }
@@ -500,7 +502,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Postman demo — apartment\",\n  \"description\": \"Synthetic demonstration listing\",\n  \"city\": \"Berlin\",\n  \"district\": \"Mitte\",\n  \"postal_code\": \"10115\",\n  \"street\": \"Demoallee\",\n  \"house_number\": \"12\",\n  \"housing_type\": \"APARTMENT\",\n  \"rooms\": 2,\n  \"price_per_night\": \"99.00\",\n  \"is_active\": true\n}"
+              "raw": "{\n  \"title\": \"Postman demo — apartment\",\n  \"description\": \"Synthetic demonstration listing\",\n  \"city\": \"Berlin\",\n  \"district\": \"Mitte\",\n  \"postal_code\": \"10115\",\n  \"street\": \"Demoallee\",\n  \"house_number\": \"12\",\n  \"unit_number\": \"4B\",\n  \"housing_type\": \"APARTMENT\",\n  \"rooms\": 2,\n  \"price_per_night\": \"99.00\",\n  \"is_active\": true\n}"
             }
           },
           "event": [
@@ -511,7 +513,7 @@
                 "exec": [
                   "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
                   "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
-                  "pm.environment.set(\"listing_id\", pm.response.json().id);"
+                  "pm.environment.set(\"listing_id\", pm.response.json().id); pm.test(\"Owner receives private unit number\", () => pm.expect(pm.response.json().unit_number).to.eql(\"4B\"));"
                 ]
               }
             }
@@ -534,7 +536,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));"
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"No private unit number\", () => pm.expect(pm.response.json()).not.to.have.property(\"unit_number\"));"
                 ]
               }
             }
@@ -573,7 +576,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));"
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"Owner PATCH preserves unit number\", () => pm.expect(pm.response.json().unit_number).to.eql(\"4B\"));"
                 ]
               }
             }

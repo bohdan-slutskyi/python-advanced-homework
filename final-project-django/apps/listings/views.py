@@ -2,16 +2,21 @@ from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import permissions, viewsets
+from rest_framework import permissions, status, viewsets
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from apps.statistics.services import record_listing_view, record_search
+from config.api import RequestActionMixin
 
 from .filters import ListingCatalogQuerySerializer
 from .models import Listing
 from .permissions import IsLandlord, IsListingOwner
-from .serializers import ListingSerializer
+from .serializers import (
+    ListingOwnerSerializer,
+    ListingPublicSerializer,
+    ListingWriteSerializer,
+)
 
 
 class ListingConflict(APIException):
@@ -30,13 +35,40 @@ def _run_locked(operation):
         raise
 
 
-@extend_schema_view(list=extend_schema(parameters=[ListingCatalogQuerySerializer]))
-class ListingViewSet(viewsets.ModelViewSet):
-    serializer_class = ListingSerializer
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[ListingCatalogQuerySerializer],
+        responses=ListingPublicSerializer(many=True),
+    ),
+    retrieve=extend_schema(
+        description="Public detail omits unit_number. Only the listing owner receives it.",
+        responses={
+            200: {
+                "anyOf": [
+                    {"$ref": "#/components/schemas/ListingPublic"},
+                    {"$ref": "#/components/schemas/ListingOwner"},
+                ]
+            }
+        },
+    ),
+    create=extend_schema(
+        request=ListingWriteSerializer, responses={201: ListingOwnerSerializer}
+    ),
+    partial_update=extend_schema(
+        request=ListingWriteSerializer, responses=ListingOwnerSerializer
+    ),
+)
+class ListingViewSet(RequestActionMixin, viewsets.ModelViewSet):
+    serializer_class = ListingPublicSerializer
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
+    def get_serializer_class(self):
+        if self.request_action() in {"create", "update", "partial_update"}:
+            return ListingWriteSerializer
+        return ListingPublicSerializer
+
     def get_permissions(self):
-        if self.action in {"list", "retrieve"}:
+        if self.request_action() in {"list", "retrieve"}:
             return [permissions.AllowAny()]
         return [permissions.IsAuthenticated(), IsLandlord(), IsListingOwner()]
 
@@ -68,17 +100,48 @@ class ListingViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         listing = self.get_object()
-        response = Response(self.get_serializer(listing).data)
+        serializer_class = (
+            ListingOwnerSerializer
+            if request.user.is_authenticated and listing.landlord_id == request.user.pk
+            else ListingPublicSerializer
+        )
+        response = Response(
+            serializer_class(listing, context=self.get_serializer_context()).data
+        )
         if request.method == "GET":
             record_listing_view(listing, request.user)
         return response
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        data = ListingOwnerSerializer(
+            serializer.instance, context=self.get_serializer_context()
+        ).data
+        return Response(
+            data, status=status.HTTP_201_CREATED, headers=self.get_success_headers(data)
+        )
 
     def perform_create(self, serializer):
         serializer.save(landlord=self.request.user)
 
     def update(self, request, *args, **kwargs):
-        operation = super().update
-        return _run_locked(lambda: operation(request, *args, **kwargs))
+        def operation():
+            instance = self.get_object()
+            serializer = self.get_serializer(
+                instance, data=request.data, partial=kwargs.pop("partial", False)
+            )
+            serializer.is_valid(raise_exception=True)
+            if serializer.validated_data:
+                self.perform_update(serializer)
+            return Response(
+                ListingOwnerSerializer(
+                    serializer.instance, context=self.get_serializer_context()
+                ).data
+            )
+
+        return _run_locked(operation)
 
     def destroy(self, request, *args, **kwargs):
         operation = super().destroy

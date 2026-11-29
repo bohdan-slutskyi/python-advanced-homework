@@ -1,0 +1,12 @@
+<div class="form-group{% if field.errors %} has-error{% endif %}">
+  <label class="col-sm-2 control-label" for="id_{{ field.name }}">{{ field.label }}</label>
+  <div class="col-sm-10">
+    <select class="form-control" id="id_{{ field.name }}" name="{{ field.name }}">
+      <option value="true"{% if field.value|lower == "true" %} selected{% endif %}>Active</option>
+      <option value="false"{% if field.value|lower != "true" %} selected{% endif %}>Inactive</option>
+    </select>
+    {% for error in field.errors %}
+      <span class="help-block">{{ error }}</span>
+    {% endfor %}
+  </div>
+</div>

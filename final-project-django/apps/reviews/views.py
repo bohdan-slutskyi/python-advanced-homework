@@ -8,6 +8,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from apps.listings.models import Listing
+from config.api import IsTenant, RequestActionMixin
 
 from .models import Review
 from .serializers import (
@@ -27,6 +28,7 @@ def visible_listings(user):
 
 
 class ReviewViewSet(
+    RequestActionMixin,
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
 ):
@@ -34,13 +36,21 @@ class ReviewViewSet(
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_serializer_class(self):
-        if self.action == "retrieve":
+        action = self.request_action()
+        if action == "retrieve":
             return ReviewPublicSerializer
+        if action == "create":
+            return ReviewCreateSerializer
+        if action == "partial_update":
+            return ReviewUpdateSerializer
         return ReviewReadSerializer
 
     def get_permissions(self):
-        if self.action == "retrieve":
+        action = self.request_action()
+        if action == "retrieve":
             return [permissions.AllowAny()]
+        if action == "create":
+            return [permissions.IsAuthenticated(), IsTenant()]
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
@@ -63,7 +73,7 @@ class ReviewViewSet(
         ),
     )
     def create(self, request, *args, **kwargs):
-        serializer = ReviewCreateSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         review = create_review(actor=request.user, **serializer.validated_data)
         return Response(
@@ -73,7 +83,7 @@ class ReviewViewSet(
     @extend_schema(request=ReviewUpdateSerializer, responses=ReviewReadSerializer)
     def partial_update(self, request, *args, **kwargs):
         review = self.get_object()
-        serializer = ReviewUpdateSerializer(data=request.data, partial=True)
+        serializer = self.get_serializer(review, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         updated = update_review(
             actor=request.user, review_id=review.pk, changes=serializer.validated_data

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.fields import empty
 
 from .models import City, District, Listing
 
@@ -8,24 +9,34 @@ class DistrictNameField(serializers.CharField):
         return value.name
 
 
-class ListingSerializer(serializers.ModelSerializer):
-    landlord_id = serializers.IntegerField(read_only=True)
-    # Preserve the existing string-based API while the DB stores FKs.
+class ListingActivityField(serializers.BooleanField):
+    """Distinguish omitted data from explicit blank input in every parser."""
+
+    def get_value(self, dictionary):
+        # HTML select sends both boolean states explicitly. Let DRF's normal
+        # default/partial handling process omission, never an explicit blank.
+        return dictionary.get(self.field_name, empty)
+
+
+class ListingWriteSerializer(serializers.ModelSerializer):
+    """Input contract; ownership and timestamps are never client-controlled."""
+
     city = serializers.CharField(max_length=120)
     district = DistrictNameField(
         max_length=120, required=False, allow_blank=True, allow_null=True
     )
+    is_active = ListingActivityField(
+        default=True,
+        initial=True,
+        style={"template": "listings/activity_select.html"},
+    )
 
     class Meta:
         model = Listing
-        # Do not silently trim spaces/newlines before strict postal validation.
         extra_kwargs = {"postal_code": {"trim_whitespace": False}}
-        fields = [
-            "id",
-            "landlord_id",
+        fields = (
             "title",
             "description",
-            "country_code",
             "city",
             "district",
             "postal_code",
@@ -36,16 +47,7 @@ class ListingSerializer(serializers.ModelSerializer):
             "rooms",
             "price_per_night",
             "is_active",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = [
-            "id",
-            "landlord_id",
-            "country_code",
-            "created_at",
-            "updated_at",
-        ]
+        )
 
     def validate(self, attrs):
         city_name = attrs.pop("city", None)
@@ -88,3 +90,46 @@ class ListingSerializer(serializers.ModelSerializer):
         # Keep the public contract as a plain district name, not District.__str__.
         data["district"] = data["district"] or ""
         return data
+
+
+class ListingPublicSerializer(serializers.ModelSerializer):
+    """Uniform public catalogue and detail; unit number is private."""
+
+    landlord_id = serializers.IntegerField(read_only=True)
+    city = serializers.CharField(source="city.name", read_only=True)
+    district = DistrictNameField(read_only=True)
+
+    class Meta:
+        model = Listing
+        fields = (
+            "id",
+            "landlord_id",
+            "title",
+            "description",
+            "country_code",
+            "city",
+            "district",
+            "postal_code",
+            "street",
+            "house_number",
+            "housing_type",
+            "rooms",
+            "price_per_night",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["district"] = data["district"] or ""
+        return data
+
+
+class ListingOwnerSerializer(ListingPublicSerializer):
+    """Private detail and successful mutation response for the actual owner."""
+
+    class Meta(ListingPublicSerializer.Meta):
+        fields = (*ListingPublicSerializer.Meta.fields, "unit_number")
+        read_only_fields = fields

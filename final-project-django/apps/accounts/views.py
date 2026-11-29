@@ -40,6 +40,7 @@ class LogoutView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = LogoutSerializer
 
+    @extend_schema(request=LogoutSerializer, responses={204: None})
     def post(self, request):
         serializer = LogoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

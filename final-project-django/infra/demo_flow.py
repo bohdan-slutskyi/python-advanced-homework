@@ -97,6 +97,7 @@ def run(seed, password):
         "postal_code": "10115",
         "street": "Demoallee",
         "house_number": "12",
+        "unit_number": "4B",
         "housing_type": "APARTMENT",
         "rooms": 2,
         "price_per_night": "99.00",
@@ -104,17 +105,27 @@ def run(seed, password):
     }
     call("POST", "/api/listings/", 403, token=tenant, body=listing)
     created = call("POST", "/api/listings/", 201, token=landlord, body=listing)
+    expect(
+        created["unit_number"] == "4B", "Owner write response must include unit number"
+    )
     listing_id = created["id"]
     url = f"/api/listings/{listing_id}/"
     call("PATCH", url, 403, token=tenant, body={"title": "Forbidden"})
     call("PATCH", url, 200, token=landlord, body={"is_active": False})
     call("GET", url, 404)
     call("PATCH", url, 200, token=landlord, body={"is_active": True})
-    call("GET", url, 200)
+    public = call("GET", url, 200)
+    expect("unit_number" not in public, "Public detail exposes unit number")
+    own = call("GET", url, 200, token=landlord)
+    expect(own.get("unit_number") == "4B", "Owner detail omits unit number")
     catalog = call("GET", "/api/listings/?search=Defense&city=Berlin", 200)
     expect(
         any(obj["id"] == listing_id for obj in page_results(catalog)),
         "The new listing is missing from catalog search",
+    )
+    expect(
+        all("unit_number" not in obj for obj in catalog["results"]),
+        "Public catalogue exposes unit number",
     )
     call("GET", "/api/listings/?min_price=200&max_price=10", 400)
 

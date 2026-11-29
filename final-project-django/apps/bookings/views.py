@@ -2,13 +2,14 @@
 
 from django.db.models import Q
 from django.utils import timezone
-from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import mixins, permissions, status, viewsets
+from drf_spectacular.utils import extend_schema
+from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from apps.listings.permissions import IsLandlord
+from config.api import IsTenant, RequestActionMixin
 
 from .models import Booking
 from .serializers import (
@@ -19,17 +20,8 @@ from .serializers import (
 from .services import cancel_booking, confirm_booking, create_booking, reject_booking
 
 
-class IsTenant(permissions.BasePermission):
-    message = "Tenant membership is required."
-
-    def has_permission(self, request, view):
-        return bool(
-            request.user.is_authenticated
-            and request.user.groups.filter(name="Tenant").exists()
-        )
-
-
 class BookingViewSet(
+    RequestActionMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
@@ -37,11 +29,20 @@ class BookingViewSet(
     serializer_class = BookingReadSerializer
     http_method_names = ["get", "post", "head", "options"]
 
+    def get_serializer_class(self):
+        action = self.request_action()
+        if action == "create":
+            return BookingCreateSerializer
+        if action in {"confirm", "reject", "cancel"}:
+            return serializers.Serializer
+        return BookingReadSerializer
+
     def get_permissions(self):
         required = [permissions.IsAuthenticated()]
-        if self.action in {"create", "cancel"}:
+        action = self.request_action()
+        if action in {"create", "cancel"}:
             required.append(IsTenant())
-        if self.action in {"confirm", "reject"}:
+        if action in {"confirm", "reject"}:
             required.append(IsLandlord())
         return required
 
@@ -81,11 +82,8 @@ class BookingViewSet(
         return qs
 
     @extend_schema(
-        parameters=[
-            OpenApiParameter("role", str, description="tenant (default) or landlord"),
-            OpenApiParameter("scope", str, description="active, completed or history"),
-            OpenApiParameter("status", str, description="Booking status choice"),
-        ]
+        parameters=[BookingQuerySerializer],
+        description="Omitted or empty query parameters use the existing default/absence semantics.",
     )
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
@@ -94,7 +92,7 @@ class BookingViewSet(
         request=BookingCreateSerializer, responses={201: BookingReadSerializer}
     )
     def create(self, request, *args, **kwargs):
-        serializer = BookingCreateSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         booking = create_booking(tenant=request.user, **serializer.validated_data)
         return Response(

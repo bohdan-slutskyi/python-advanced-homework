@@ -2,14 +2,32 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 User = get_user_model()
 
 
+class CanonicalEmailField(serializers.EmailField):
+    """Run field validators on the same value that is stored."""
+
+    def to_internal_value(self, data):
+        return User.objects.normalize_email_address(super().to_internal_value(data))
+
+
+def _is_duplicate_email(exc):
+    if connection.vendor == "mysql" and exc.args and exc.args[0] == 1062:
+        key = str(exc.args[-1]).rsplit("for key ", 1)[-1].strip("'\"`")
+        return key in {"email", "accounts_user.email"}
+    if connection.vendor == "sqlite":
+        return str(exc) == "UNIQUE constraint failed: accounts_user.email"
+    return False
+
+
 class RegisterSerializer(serializers.ModelSerializer):
+    # Explicit field: the single uniqueness query below uses the canonical email.
+    email = CanonicalEmailField(max_length=User._meta.get_field("email").max_length)
     password = serializers.CharField(
         write_only=True, trim_whitespace=False, style={"input_type": "password"}
     )
@@ -25,12 +43,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
 
     def validate_email(self, value):
-        email = User.objects.normalize_email_address(value)
-        if User.objects.filter(email=email).exists():
+        if User.objects.filter(email=value).exists():
             raise serializers.ValidationError(
                 "An account with this email already exists."
             )
-        return email
+        return value
 
     def validate(self, attrs):
         user = User(email=attrs["email"], display_name=attrs["display_name"])
@@ -47,6 +64,8 @@ class RegisterSerializer(serializers.ModelSerializer):
                 group = Group.objects.get(name="Tenant")
                 user.groups.add(group)
         except IntegrityError as exc:
+            if not _is_duplicate_email(exc):
+                raise
             raise serializers.ValidationError(
                 {"email": "An account with this email already exists."}
             ) from exc
@@ -60,6 +79,12 @@ class LoginSerializer(TokenObtainPairSerializer):
         super().__init__(*args, **kwargs)
         self.fields["password"].trim_whitespace = False
 
+    def validate(self, attrs):
+        attrs[self.username_field] = User.objects.normalize_email_address(
+            attrs[self.username_field]
+        )
+        return super().validate(attrs)
+
 
 class LogoutSerializer(serializers.Serializer):
-    refresh = serializers.CharField()
+    refresh = serializers.CharField(write_only=True)

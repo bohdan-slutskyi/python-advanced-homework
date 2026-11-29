@@ -99,6 +99,7 @@ listing_body = {
     "postal_code": "10115",
     "street": "Demoallee",
     "house_number": "12",
+    "unit_number": "4B",
     "housing_type": "APARTMENT",
     "rooms": 2,
     "price_per_night": "99.00",
@@ -111,7 +112,7 @@ create_listing = request(
     status=201,
     auth="landlord",
     body=listing_body,
-    extra='pm.environment.set("listing_id", pm.response.json().id);',
+    extra='pm.environment.set("listing_id", pm.response.json().id); pm.test("Owner receives private unit number", () => pm.expect(pm.response.json().unit_number).to.eql("4B"));',
 )
 create_booking = request(
     "Create booking — Tenant",
@@ -172,6 +173,7 @@ collection = {
                     "GET",
                     "/api/listings/{{listing_id}}/",
                     auth="public",
+                    extra='pm.test("No private unit number", () => pm.expect(pm.response.json()).not.to.have.property("unit_number"));',
                 ),
                 request(
                     "Popular listings",
@@ -239,10 +241,20 @@ collection = {
         folder(
             "Listings",
             [
-                request("List public listings", "GET", "/api/listings/", auth="public"),
+                request(
+                    "List public listings",
+                    "GET",
+                    "/api/listings/",
+                    auth="public",
+                    extra='pm.test("Catalogue omits private unit numbers", () => pm.response.json().results.forEach(x => pm.expect(x).not.to.have.property("unit_number")));',
+                ),
                 create_listing,
                 request(
-                    "Get listing", "GET", "/api/listings/{{listing_id}}/", auth="public"
+                    "Get listing",
+                    "GET",
+                    "/api/listings/{{listing_id}}/",
+                    auth="public",
+                    extra='pm.test("No private unit number", () => pm.expect(pm.response.json()).not.to.have.property("unit_number"));',
                 ),
                 request(
                     "Update own listing",
@@ -250,6 +262,7 @@ collection = {
                     "/api/listings/{{listing_id}}/",
                     auth="landlord",
                     body={"title": "Updated Postman demo listing"},
+                    extra='pm.test("Owner PATCH preserves unit number", () => pm.expect(pm.response.json().unit_number).to.eql("4B"));',
                 ),
                 request(
                     "Soft delete own listing — terminal step",
