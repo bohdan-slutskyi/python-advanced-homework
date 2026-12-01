@@ -1,9 +1,12 @@
 """Review write endpoints and listing-scoped public/historical review reads."""
 
-from django.db.models import Avg, Count, Q
+from django.core.paginator import InvalidPage
+from django.db.models import Avg, Count, F, Q, Value, Window
+from django.db.models.functions import Mod, RowNumber
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, mixins, permissions, status, viewsets
+from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
@@ -92,7 +95,74 @@ class ReviewViewSet(
 
 
 class ListingReviewsPagination(PageNumberPagination):
-    """Document aggregate fields returned with each paginated review list."""
+    """Read the page and its aggregates from one SQL statement."""
+
+    def paginate_queryset(self, queryset, request, view=None):
+        self.request = request
+        page_size = self.get_page_size(request)
+        if not page_size:
+            return None
+
+        # No COUNT query before fetching the page: under READ COMMITTED,
+        # separate SELECT statements can observe different committed versions.
+        snapshot = queryset.annotate(
+            snapshot_count=Window(Count("pk")),
+            snapshot_average=Window(Avg("rating")),
+        )
+        requested = request.query_params.get(self.page_query_param) or 1
+        rows = []
+        if requested in self.last_page_strings:
+            # Number rows in the same deterministic order as the queryset.
+            # The last page begins after the largest full-page boundary
+            # strictly below the total count.
+            last_boundary = F("snapshot_count") - Value(1)
+            rows = list(
+                snapshot.annotate(
+                    snapshot_row=Window(
+                        RowNumber(),
+                        order_by=[F("created_at").desc(), F("pk").desc()],
+                    ),
+                ).filter(
+                    snapshot_row__gt=last_boundary
+                    - Mod(last_boundary, Value(page_size))
+                )
+            )
+        else:
+            try:
+                number = int(requested)
+            except TypeError, ValueError:
+                number = 0
+            # Avoid generating an out-of-range database OFFSET for maliciously
+            # large page numbers. Such pages are invalid in the normal paginator.
+            if 0 < number <= (2**63 - 1) // page_size:
+                offset = (number - 1) * page_size
+                rows = list(snapshot[offset : offset + page_size])
+
+        total = rows[0].snapshot_count if rows else 0
+        self.average_rating = rows[0].snapshot_average if rows else None
+        # A range supplies the already known count without another SQL query
+        # or allocating a list of all review objects. Preserve DRF's links,
+        # invalid-page handling, and browsable API page controls.
+        paginator = self.django_paginator_class(range(total), page_size)
+        page_number = self.get_page_number(request, paginator)
+        try:
+            self.page = paginator.page(page_number)
+        except InvalidPage as exc:
+            raise NotFound(
+                self.invalid_page_message.format(
+                    page_number=page_number, message=str(exc)
+                )
+            ) from exc
+        self.page.object_list = rows
+        if paginator.num_pages > 1 and self.template is not None:
+            self.display_page_controls = True
+        return rows
+
+    def get_paginated_response(self, data):
+        response = super().get_paginated_response(data)
+        response.data["review_count"] = response.data["count"]
+        response.data["average_rating"] = self.average_rating
+        return response
 
     def get_paginated_response_schema(self, schema):
         result = super().get_paginated_response_schema(schema)
@@ -119,14 +189,8 @@ class ListingReviewsView(generics.ListAPIView):
     def get_queryset(self):
         return Review.objects.filter(
             booking__listing_id=self.get_listing().pk
-        ).select_related("booking")
+        ).order_by("-created_at", "-pk")
 
     @extend_schema(responses=ReviewPublicSerializer(many=True))
     def list(self, request, *args, **kwargs):
-        response = super().list(request, *args, **kwargs)
-        summary = self.get_queryset().aggregate(
-            average_rating=Avg("rating"), review_count=Count("id")
-        )
-        response.data["average_rating"] = summary["average_rating"]
-        response.data["review_count"] = summary["review_count"]
-        return response
+        return super().list(request, *args, **kwargs)

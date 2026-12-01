@@ -127,6 +127,45 @@ class ReviewAPITests(TestCase):
         )
         self.assertEqual(updated.comment, "Better")
 
+    def test_direct_review_update_rejects_all_forbidden_fields_atomically(self):
+        review = create_review(
+            actor=self.tenant,
+            booking_id=self.completed.pk,
+            rating=5,
+            comment="Original",
+        )
+        foreign = self.booking(tenant=self.other, checkout_offset=-7)
+        original = Review.objects.values().get(pk=review.pk)
+        for changes in (
+            {"booking_id": foreign.pk},
+            {"booking": foreign, "rating": 1},
+            {"booking_id": foreign.pk, "rating": 1, "comment": "Changed"},
+            {"updated_at": timezone.now()},
+            {"id": review.pk + 100, "comment": "Changed"},
+            {"unknown": "value"},
+        ):
+            with self.subTest(fields=sorted(changes)):
+                with self.assertRaises(ValidationError) as caught:
+                    update_review(
+                        actor=self.tenant, review_id=review.pk, changes=changes
+                    )
+                self.assertEqual(
+                    set(caught.exception.detail), set(changes) - {"rating", "comment"}
+                )
+                self.assertEqual(Review.objects.values().get(pk=review.pk), original)
+                self.assertEqual(Review.objects.count(), 1)
+        update_review(actor=self.tenant, review_id=review.pk, changes={})
+        self.assertEqual(Review.objects.values().get(pk=review.pk), original)
+        updated = update_review(
+            actor=self.tenant,
+            review_id=review.pk,
+            changes={"rating": 4, "comment": "Edited"},
+        )
+        self.assertEqual(
+            (updated.booking_id, updated.rating, updated.comment),
+            (self.completed.pk, 4, "Edited"),
+        )
+
     def test_create_requires_auth_tenant_role_and_booking_owner(self):
         self.assertEqual(self.create().status_code, 401)
         self.auth(self.owner)
@@ -341,6 +380,34 @@ class ReviewAPITests(TestCase):
             self.client.get("/api/listings/999999/reviews/").status_code, 404
         )
 
+    def test_review_pagination_empty_and_invalid_pages(self):
+        url = f"/api/listings/{self.listing.pk}/reviews/"
+        for page in ("", "1", "last"):
+            with self.subTest(page=page):
+                response = self.client.get(url, {"page": page})
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(
+                    response.data,
+                    {
+                        "count": 0,
+                        "next": None,
+                        "previous": None,
+                        "results": [],
+                        "review_count": 0,
+                        "average_rating": None,
+                    },
+                )
+        for page in ("0", "-1", "2", "abc", "1.5", "9" * 100):
+            with self.subTest(page=page):
+                self.assertEqual(self.client.get(url, {"page": page}).status_code, 404)
+        Review.objects.create(booking=self.completed, rating=5, comment="One")
+        for page in ("2", "last"):
+            response = self.client.get(url, {"page": page})
+            self.assertEqual(response.status_code, 404 if page == "2" else 200)
+            if page == "last":
+                self.assertEqual(response.data["count"], 1)
+                self.assertEqual(response.data["average_rating"], 5.0)
+
     def test_reviews_can_be_created_after_listing_soft_deletion(self):
         self.listing.is_active = False
         self.listing.deleted_at = timezone.now()
@@ -445,4 +512,48 @@ class ReviewAPITests(TestCase):
         self.assertEqual(response.data["count"], 23)
         self.assertEqual(response.data["review_count"], 23)
         self.assertEqual(len(response.data["results"]), 20)
-        self.assertLessEqual(len(queries), 6)
+        self.assertEqual(
+            len([q for q in queries if q["sql"].lstrip().upper().startswith("SELECT")]),
+            2,
+        )
+        self.assertAlmostEqual(response.data["average_rating"], 66 / 23, places=4)
+        url = f"/api/listings/{self.listing.pk}/reviews/"
+        expected = list(
+            Review.objects.filter(booking__listing=self.listing).values_list(
+                "pk", flat=True
+            )
+        )
+        self.assertEqual([row["id"] for row in response.data["results"]], expected[:20])
+        self.assertIsNone(response.data["previous"])
+        self.assertIn("page=2", response.data["next"])
+        for page in ("2", "last"):
+            with self.subTest(page=page), CaptureQueriesContext(connection) as queries:
+                result = self.client.get(url, {"page": page})
+                self.assertEqual(result.status_code, 200, result.data)
+                self.assertEqual(result.data["count"], 23)
+                self.assertEqual(result.data["review_count"], 23)
+                self.assertAlmostEqual(result.data["average_rating"], 66 / 23, places=4)
+                self.assertEqual(
+                    [row["id"] for row in result.data["results"]], expected[20:]
+                )
+                self.assertIsNone(result.data["next"])
+                self.assertEqual(result.data["previous"], f"http://testserver{url}")
+            self.assertEqual(
+                len(
+                    [
+                        q
+                        for q in queries
+                        if q["sql"].lstrip().upper().startswith("SELECT")
+                    ]
+                ),
+                2,
+            )
+        self.assertEqual(self.client.get(url, {"page": 3}).status_code, 404)
+        # Exact multiple: the last page must not be empty.
+        Review.objects.filter(pk__in=expected[:3]).delete()
+        result = self.client.get(url, {"page": "last"})
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["count"], 20)
+        self.assertEqual([row["id"] for row in result.data["results"]], expected[3:])
+        self.assertIsNone(result.data["previous"])
+        self.assertIsNone(result.data["next"])

@@ -2,6 +2,7 @@
 
 from rest_framework import serializers
 
+from .choices import BookingRole, BookingScope
 from .models import Booking
 
 
@@ -33,8 +34,8 @@ class BookingReadSerializer(serializers.ModelSerializer):
 
 
 class BookingQuerySerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=("tenant", "landlord"), default="tenant")
-    scope = serializers.ChoiceField(
-        choices=("active", "completed", "history"), required=False
+    role = serializers.ChoiceField(
+        choices=BookingRole.values, default=BookingRole.TENANT.value
     )
+    scope = serializers.ChoiceField(choices=BookingScope.values, required=False)
     status = serializers.ChoiceField(choices=Booking.Status.values, required=False)

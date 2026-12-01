@@ -88,7 +88,7 @@ class ListingWriteSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         # Keep the public contract as a plain district name, not District.__str__.
-        data["district"] = data["district"] or ""
+        data["district"] = data.get("district") or ""
         return data
 
 
@@ -123,7 +123,7 @@ class ListingPublicSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data["district"] = data["district"] or ""
+        data["district"] = data.get("district") or ""
         return data
 
 

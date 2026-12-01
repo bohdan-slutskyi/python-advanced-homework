@@ -91,6 +91,11 @@ def update_review(*, actor, review_id, changes):
         if review.booking.tenant_id != actor.pk:
             raise NotFound("Review not found.")
 
+        forbidden = changes.keys() - {"rating", "comment"}
+        if forbidden:
+            raise ValidationError(
+                {field: "This field cannot be changed." for field in sorted(forbidden)}
+            )
         for field, value in changes.items():
             setattr(review, field, value)
         _validate_model(review)

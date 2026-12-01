@@ -1,4 +1,4 @@
-"""Two real MySQL connections cannot create two reviews for one booking."""
+"""MySQL concurrency for review writes and consistent paginated reads."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -10,11 +10,12 @@ from django.contrib.auth.models import Group
 from django.db import connection, connections
 from django.test import TransactionTestCase
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from apps.bookings.models import Booking
 from apps.listings.models import City, Listing
 from apps.reviews.models import Review
-from apps.reviews.services import ReviewConflict, create_review
+from apps.reviews.services import ReviewConflict, create_review, update_review
 
 User = get_user_model()
 
@@ -88,3 +89,98 @@ class ReviewConcurrencyTests(TransactionTestCase):
             [status for _, status in outcomes], ["created", "conflict"]
         )
         self.assertEqual(Review.objects.filter(booking=self.booking).count(), 1)
+
+    def read_during_committed_write(self, mutation, *, page="1"):
+        connection.ensure_connection()
+        reader_id = connection.connection.thread_id()
+        writer_ids = []
+
+        def write_in_thread():
+            try:
+                connection.ensure_connection()
+                writer_id = connection.connection.thread_id()
+                mutation()
+                return writer_id
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+
+            def publish_after_page(execute, sql, params, many, context):
+                result = execute(sql, params, many, context)
+                upper = sql.upper()
+                if (
+                    not writer_ids
+                    and upper.lstrip().startswith("SELECT")
+                    and Review._meta.db_table.upper() in upper
+                    and ("LIMIT" in upper or "ROW_NUMBER" in upper)
+                ):
+                    # The SELECT has executed on the reader's connection;
+                    # now commit a real write on a different connection
+                    # before the HTTP response is assembled.
+                    writer_ids.append(pool.submit(write_in_thread).result(timeout=15))
+                return result
+
+            with connection.execute_wrapper(publish_after_page):
+                response = APIClient().get(
+                    f"/api/listings/{self.booking.listing_id}/reviews/", {"page": page}
+                )
+        self.assertEqual(len(writer_ids), 1)
+        self.assertNotEqual(writer_ids[0], reader_id)
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data
+
+    def test_page_and_aggregates_remain_consistent_during_review_publication(self):
+        first = create_review(
+            actor=self.tenant, booking_id=self.booking.pk, rating=5, comment="First"
+        )
+        second = Booking.objects.create(
+            listing_id=self.booking.listing_id,
+            tenant=self.tenant,
+            check_in=self.booking.check_in - timedelta(days=5),
+            check_out=self.booking.check_out - timedelta(days=5),
+            status=Booking.Status.CONFIRMED,
+        )
+
+        def publish():
+            create_review(
+                actor=self.tenant, booking_id=second.pk, rating=1, comment="Second"
+            )
+
+        data = self.read_during_committed_write(publish)
+        self.assertEqual(
+            (data["count"], data["review_count"], data["average_rating"]), (1, 1, 5.0)
+        )
+        self.assertEqual([row["id"] for row in data["results"]], [first.pk])
+        fresh = (
+            APIClient().get(f"/api/listings/{self.booking.listing_id}/reviews/").data
+        )
+        self.assertEqual(
+            (fresh["count"], fresh["review_count"], fresh["average_rating"]),
+            (2, 2, 3.0),
+        )
+        self.assertEqual([row["rating"] for row in fresh["results"]], [1, 5])
+
+    def test_last_page_and_average_remain_consistent_during_rating_update(self):
+        first = create_review(
+            actor=self.tenant, booking_id=self.booking.pk, rating=5, comment="First"
+        )
+
+        def edit_rating():
+            update_review(actor=self.tenant, review_id=first.pk, changes={"rating": 1})
+
+        data = self.read_during_committed_write(edit_rating, page="last")
+        self.assertEqual(
+            (data["count"], data["review_count"], data["average_rating"]), (1, 1, 5.0)
+        )
+        self.assertEqual([row["rating"] for row in data["results"]], [5])
+        fresh = (
+            APIClient()
+            .get(f"/api/listings/{self.booking.listing_id}/reviews/", {"page": "last"})
+            .data
+        )
+        self.assertEqual(
+            (fresh["count"], fresh["review_count"], fresh["average_rating"]),
+            (1, 1, 1.0),
+        )
+        self.assertEqual([row["rating"] for row in fresh["results"]], [1])

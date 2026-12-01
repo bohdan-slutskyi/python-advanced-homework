@@ -11,6 +11,11 @@ from rest_framework.test import APIClient
 
 from apps.listings.admin import DistrictAdmin
 from apps.listings.models import City, District, Listing
+from apps.listings.serializers import (
+    ListingOwnerSerializer,
+    ListingPublicSerializer,
+    ListingWriteSerializer,
+)
 from apps.listings.views import ListingViewSet
 
 
@@ -55,6 +60,24 @@ class ListingGeographyTests(TestCase):
             response = self.client.get("/api/listings/")
             self.assertEqual(response.status_code, 200, response.data)
             self.assertEqual(response.data["results"][0]["district"], "Mitte")
+
+    def test_all_listing_representations_normalize_optional_district(self):
+        for district, expected in ((self.mitte, "Mitte"), (None, "")):
+            self.listing.district = district
+            for serializer_class in (
+                ListingWriteSerializer,
+                ListingPublicSerializer,
+                ListingOwnerSerializer,
+            ):
+                with self.subTest(
+                    serializer=serializer_class.__name__, district=expected
+                ):
+                    self.assertEqual(
+                        serializer_class(self.listing).data["district"], expected
+                    )
+                    serializer = serializer_class(self.listing)
+                    serializer.fields.pop("district")
+                    self.assertEqual(serializer.data["district"], "")
 
     def test_lock_errors_return_conflict_and_rollback_listing_mutation(self):
         initial = Listing.objects.filter(pk=self.listing.pk).values().get()

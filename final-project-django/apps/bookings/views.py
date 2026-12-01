@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from apps.listings.permissions import IsLandlord
 from config.api import IsTenant, RequestActionMixin
 
+from .choices import BookingRole, BookingScope
 from .models import Booking
 from .serializers import (
     BookingCreateSerializer,
@@ -57,7 +58,7 @@ class BookingViewSet(
         params = BookingQuerySerializer(data=self.request.query_params)
         params.is_valid(raise_exception=True)
         filters = params.validated_data
-        if filters["role"] == "landlord":
+        if filters["role"] == BookingRole.LANDLORD:
             if not user.groups.filter(name="Landlord").exists():
                 raise PermissionDenied("Landlord membership is required.")
             qs = qs.filter(listing__landlord_id=user.pk)
@@ -65,14 +66,14 @@ class BookingViewSet(
             qs = qs.filter(tenant_id=user.pk)
 
         today = timezone.localdate()
-        if filters.get("scope") == "active":
+        if filters.get("scope") == BookingScope.ACTIVE:
             qs = qs.filter(
                 Q(status=Booking.Status.PENDING, check_in__gt=today)
                 | Q(status=Booking.Status.CONFIRMED, check_out__gt=today)
             )
-        elif filters.get("scope") == "completed":
+        elif filters.get("scope") == BookingScope.COMPLETED:
             qs = qs.filter(status=Booking.Status.CONFIRMED, check_out__lte=today)
-        elif filters.get("scope") == "history":
+        elif filters.get("scope") == BookingScope.HISTORY:
             qs = qs.filter(
                 Q(status__in=(Booking.Status.CANCELLED, Booking.Status.REJECTED))
                 | Q(status=Booking.Status.PENDING, check_in__lte=today)

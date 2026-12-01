@@ -375,6 +375,50 @@ class BookingAPITests(TestCase):
             self.client.get(f"/api/bookings/{hidden.pk}/").status_code, 200
         )
 
+    def test_query_values_defaults_and_dual_role_are_unchanged(self):
+        own_request = self.pending()
+        self.tenant.groups.add(Group.objects.get(name="Landlord"))
+        owned_listing = Listing.objects.create(
+            landlord=self.tenant,
+            title="Owned by dual role",
+            description="Description",
+            city=self.listing.city,
+            postal_code="30159",
+            street="Street",
+            house_number="2",
+            housing_type=Listing.HousingType.STUDIO,
+            rooms=1,
+            price_per_night="60.00",
+        )
+        incoming = self.pending(tenant=self.other_tenant, listing=owned_listing)
+        self.auth(self.tenant)
+        for query, expected in (
+            ("", {own_request.pk}),
+            ("?role=&scope=&status=", {own_request.pk}),
+            ("?role=tenant&scope=active", {own_request.pk}),
+            ("?role=landlord&scope=active", {incoming.pk}),
+            ("?role=landlord&scope=completed", set()),
+            ("?role=landlord&scope=history", set()),
+            ("?role=landlord&status=PENDING", {incoming.pk}),
+        ):
+            with self.subTest(query=query):
+                response = self.client.get("/api/bookings/" + query)
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(
+                    {row["id"] for row in response.data["results"]}, expected
+                )
+        for query, field in (
+            ("role=Tenant", "role"),
+            ("role=unknown", "role"),
+            ("scope=ACTIVE", "scope"),
+            ("scope=unknown", "scope"),
+            ("status=pending", "status"),
+        ):
+            with self.subTest(query=query):
+                response = self.client.get("/api/bookings/?" + query)
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn(field, response.data)
+
     def test_soft_deleted_listing_does_not_hide_historical_booking(self):
         booking = self.pending()
         self.listing.is_active = False
