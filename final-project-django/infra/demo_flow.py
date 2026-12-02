@@ -10,6 +10,7 @@ import os
 import secrets
 from datetime import datetime, timedelta
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -66,6 +67,33 @@ def page_results(data):
     return data["results"]
 
 
+def catalogue_contains(city, code):
+    """Follow pagination on the configured API only, without collecting all rows."""
+    path = "/api/cities/"
+    seen = set()
+    base = urlsplit(BASE_URL)
+    while path:
+        if path in seen:
+            raise AssertionError("City catalogue pagination loop")
+        seen.add(path)
+        data = call("GET", path, 200)
+        if {"city": city, "city_ags": code} in page_results(data):
+            return True
+        next_url = data.get("next")
+        if next_url is None:
+            return False
+        target = urlsplit(next_url)
+        if (
+            target.scheme != base.scheme
+            or target.netloc != base.netloc
+            or target.path != "/api/cities/"
+            or target.fragment
+        ):
+            raise AssertionError("Unexpected city catalogue pagination URL")
+        path = target.path + ("?" + target.query if target.query else "")
+    return False
+
+
 def run(seed, password):
     tenant_email = f"demo-{seed}-tenant-00000@example.invalid"
     landlord_email = f"demo-{seed}-landlord-00000@example.invalid"
@@ -108,6 +136,18 @@ def run(seed, password):
     expect(
         created["unit_number"] == "4B", "Owner write response must include unit number"
     )
+    expect(created["city_ags"] == "11000000", "Berlin AGS mismatch")
+    expect(
+        catalogue_contains("Berlin", "11000000"),
+        "Berlin missing from catalogue",
+    )
+    call(
+        "POST",
+        "/api/listings/",
+        400,
+        token=landlord,
+        body={**listing, "city_ags": "02000000"},
+    )
     listing_id = created["id"]
     url = f"/api/listings/{listing_id}/"
     call("PATCH", url, 403, token=tenant, body={"title": "Forbidden"})
@@ -148,11 +188,16 @@ def run(seed, password):
     expect(
         pending["total_price"] == "297.00", "Three nights at 99.00 must quote 297.00"
     )
+    call("DELETE", url, 409, token=landlord)
+    call("PATCH", url, 409, token=landlord, body={"is_active": False})
     call("POST", f"/api/bookings/{booking_id}/confirm/", 403, token=tenant)
     confirmed = call(
         "POST", f"/api/bookings/{booking_id}/confirm/", 200, token=landlord
     )
     expect(confirmed["status"] == "CONFIRMED", "Expected CONFIRMED state")
+    call("DELETE", url, 409, token=landlord)
+    call("PATCH", url, 409, token=landlord, body={"is_active": False})
+    call("GET", url, 200, token=tenant)
     expect(
         confirmed["total_price"] == pending["total_price"],
         "Confirmation must preserve the booking quote",

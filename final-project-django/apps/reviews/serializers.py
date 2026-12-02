@@ -2,19 +2,24 @@
 
 from rest_framework import serializers
 
-from .models import Review
+from .models import MAX_COMMENT_LENGTH, Review
 
 
 class ReviewCreateSerializer(serializers.Serializer):
     booking_id = serializers.IntegerField(min_value=1)
     rating = serializers.IntegerField(min_value=1, max_value=5)
-    comment = serializers.CharField(trim_whitespace=True, allow_blank=False)
+    comment = serializers.CharField(
+        trim_whitespace=True, allow_blank=False, max_length=MAX_COMMENT_LENGTH
+    )
 
 
 class ReviewUpdateSerializer(serializers.Serializer):
     rating = serializers.IntegerField(min_value=1, max_value=5, required=False)
     comment = serializers.CharField(
-        trim_whitespace=True, allow_blank=False, required=False
+        trim_whitespace=True,
+        allow_blank=False,
+        max_length=MAX_COMMENT_LENGTH,
+        required=False,
     )
 
 

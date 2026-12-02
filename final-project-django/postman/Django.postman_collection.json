@@ -167,6 +167,36 @@
           ]
         },
         {
+          "name": "Pending booking blocks soft delete",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}/api/listings/{{listing_id}}/",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Confirm booking — Landlord",
           "request": {
             "method": "POST",
@@ -193,6 +223,45 @@
                   "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
                   "pm.test(\"Confirmed\", () => pm.expect(pm.response.json().status).to.eql(\"CONFIRMED\"));",
                   "pm.test(\"Confirmation preserves original booking quote\", () => pm.expect(pm.response.json().total_price).to.eql(pm.environment.get(\"booking_total_price\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmed stay blocks deactivation",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/listings/{{listing_id}}/",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));"
                 ]
               }
             }
@@ -544,6 +613,46 @@
           ]
         },
         {
+          "name": "Reject mismatching municipality code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/listings/",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{landlord_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman demo — apartment\",\n  \"description\": \"Synthetic demonstration listing\",\n  \"city\": \"Berlin\",\n  \"district\": \"Mitte\",\n  \"postal_code\": \"10115\",\n  \"street\": \"Demoallee\",\n  \"house_number\": \"12\",\n  \"unit_number\": \"4B\",\n  \"housing_type\": \"APARTMENT\",\n  \"rooms\": 2,\n  \"price_per_night\": \"99.00\",\n  \"is_active\": true,\n  \"city_ags\": \"02000000\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"Municipality validation\", () => pm.expect(pm.response.json()).to.have.property(\"city_ags\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Update own listing",
           "request": {
             "method": "PATCH",
@@ -618,6 +727,54 @@
     {
       "name": "Search & Filters",
       "item": [
+        {
+          "name": "Municipality catalogue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/cities/",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"Official code is a string\", () => pm.response.json().results.forEach(x => pm.expect(x.city_ags).to.match(/^[0-9]{8}$/)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by Berlin AGS",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/listings/?city_ags=11000000",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"JSON content type\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+                  "pm.test(\"Municipality matches\", () => pm.response.json().results.forEach(x => pm.expect(x.city_ags).to.eql(\"11000000\")));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Keyword, city and price",
           "request": {

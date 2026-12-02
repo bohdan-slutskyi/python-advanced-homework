@@ -162,7 +162,22 @@ collection = {
                 landlord_login,
                 create_listing,
                 create_booking,
+                request(
+                    "Pending booking blocks soft delete",
+                    "DELETE",
+                    "/api/listings/{{listing_id}}/",
+                    status=409,
+                    auth="landlord",
+                ),
                 confirm_booking,
+                request(
+                    "Confirmed stay blocks deactivation",
+                    "PATCH",
+                    "/api/listings/{{listing_id}}/",
+                    status=409,
+                    auth="landlord",
+                    body={"is_active": False},
+                ),
                 request(
                     "List confirmed tenant bookings",
                     "GET",
@@ -257,6 +272,15 @@ collection = {
                     extra='pm.test("No private unit number", () => pm.expect(pm.response.json()).not.to.have.property("unit_number"));',
                 ),
                 request(
+                    "Reject mismatching municipality code",
+                    "POST",
+                    "/api/listings/",
+                    status=400,
+                    auth="landlord",
+                    body={**listing_body, "city_ags": "02000000"},
+                    extra='pm.test("Municipality validation", () => pm.expect(pm.response.json()).to.have.property("city_ags"));',
+                ),
+                request(
                     "Update own listing",
                     "PATCH",
                     "/api/listings/{{listing_id}}/",
@@ -276,6 +300,20 @@ collection = {
         folder(
             "Search & Filters",
             [
+                request(
+                    "Municipality catalogue",
+                    "GET",
+                    "/api/cities/",
+                    auth="public",
+                    extra='pm.test("Official code is a string", () => pm.response.json().results.forEach(x => pm.expect(x.city_ags).to.match(/^[0-9]{8}$/)));',
+                ),
+                request(
+                    "Filter by Berlin AGS",
+                    "GET",
+                    "/api/listings/?city_ags=11000000",
+                    auth="public",
+                    extra='pm.test("Municipality matches", () => pm.response.json().results.forEach(x => pm.expect(x.city_ags).to.eql("11000000")));',
+                ),
                 request(
                     "Keyword, city and price",
                     "GET",

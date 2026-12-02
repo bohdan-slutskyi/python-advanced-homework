@@ -30,5 +30,9 @@ def record_search(query, user):
 
 
 def record_listing_view(listing, user):
-    if listing.is_active and listing.deleted_at is None:
+    if (
+        listing.is_active
+        and listing.deleted_at is None
+        and not (user.is_authenticated and user.pk == listing.landlord_id)
+    ):
         _record_event(ViewEvent, listing=listing, viewer=actor_or_none(user))

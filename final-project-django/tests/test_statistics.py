@@ -234,6 +234,34 @@ class StatisticsAPITests(TestCase):
             [self.two.pk],
         )
 
+    def test_owner_views_excluded_from_both_rankings_and_history(self):
+        self.login_as(0)
+        for _ in range(3):
+            self.assertEqual(
+                self.client.get(f"/api/listings/{self.one.pk}/").status_code, 200
+            )
+        self.assertEqual(ViewEvent.objects.count(), 0)
+        # Legacy events are retained, but do not influence any public count.
+        ViewEvent.objects.bulk_create(
+            [ViewEvent(listing=self.one, viewer=self.users[0]) for _ in range(3)]
+        )
+        ViewEvent.objects.create(listing=self.two, viewer=self.users[1])
+        ViewEvent.objects.create(listing=self.two, viewer=None)
+        self.assertEqual(
+            self.client.get("/api/statistics/view-history/").data["count"], 0
+        )
+        self.client.force_authenticate(None)
+        top = self.client.get("/api/statistics/popular-listings/").data["results"]
+        self.assertEqual(
+            [(x["id"], x["view_count"]) for x in top],
+            [(self.two.pk, 2), (self.one.pk, 0)],
+        )
+        catalog = self.client.get("/api/listings/", {"ordering": "popular"}).data[
+            "results"
+        ]
+        self.assertEqual([x["id"] for x in catalog], [self.two.pk, self.one.pk])
+        self.assertEqual(ViewEvent.objects.count(), 5)
+
     def test_popular_ordering_ties_are_deterministic_and_invalid_rejected(self):
         self.assertEqual(
             [

@@ -39,7 +39,9 @@ class ReviewConcurrencyTests(TransactionTestCase):
             landlord=self.owner,
             title="One reviewed stay",
             description="Concurrent reviews",
-            city=City.objects.get_or_create(name="Hildesheim")[0],
+            city=City.objects.get_or_create(
+                ags="03254021", defaults={"name": "Hildesheim"}
+            )[0],
             postal_code="31134",
             street="Street",
             house_number="8",

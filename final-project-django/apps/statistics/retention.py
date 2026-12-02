@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 RETENTION_DAYS = 90
@@ -14,9 +14,10 @@ def retention_cutoff(days=RETENTION_DAYS):
 
 def with_recent_view_count(queryset):
     # A filtered aggregate preserves listings with zero recent views.
+    recent = Q(view_events__created_at__gte=retention_cutoff())
     return queryset.annotate(
-        view_count=Count(
-            "view_events",
-            filter=Q(view_events__created_at__gte=retention_cutoff()),
+        view_count=Count("view_events", filter=recent)
+        - Count(
+            "view_events", filter=recent & Q(view_events__viewer_id=F("landlord_id"))
         )
     )

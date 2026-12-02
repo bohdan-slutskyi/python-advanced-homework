@@ -1,6 +1,7 @@
 """Deterministic InnoDB races between API requests using separate connections."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Event
 from unittest import skipUnless
 
@@ -8,8 +9,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import connection, connections, transaction
 from django.test import TransactionTestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.bookings.models import Booking
 from apps.listings.models import City, District, Listing
 
 
@@ -20,8 +23,12 @@ class ListingConcurrencyTests(TransactionTestCase):
             email="listing-race-owner@example.invalid", display_name="Owner"
         )
         self.owner.groups.add(Group.objects.get_or_create(name="Landlord")[0])
-        berlin = City.objects.get_or_create(name="Berlin")[0]
-        self.hannover = City.objects.get_or_create(name="Hannover")[0]
+        berlin = City.objects.get_or_create(
+            ags="11000000", defaults={"name": "Berlin"}
+        )[0]
+        self.hannover = City.objects.get_or_create(
+            ags="03241001", defaults={"name": "Hannover"}
+        )[0]
         mitte = District.objects.get_or_create(city=berlin, name="Mitte")[0]
         District.objects.get_or_create(city=berlin, name="Kreuzberg")
         self.hannover_mitte = District.objects.get_or_create(
@@ -47,7 +54,7 @@ class ListingConcurrencyTests(TransactionTestCase):
         client.force_authenticate(self.owner)
         return client
 
-    def race(self, first_action, second_payload):
+    def race(self, first_action, second_payload=None, second_action=None):
         lock_attempted = Event()
         primary_thread = connection.connection.thread_id()
 
@@ -61,8 +68,12 @@ class ListingConcurrencyTests(TransactionTestCase):
                 connection.ensure_connection()
                 thread_id = connection.connection.thread_id()
                 with connection.execute_wrapper(observe_lock):
-                    response = self.client_for_owner().patch(
-                        self.url, second_payload, format="json"
+                    response = (
+                        second_action(self.client_for_owner())
+                        if second_action is not None
+                        else self.client_for_owner().patch(
+                            self.url, second_payload, format="json"
+                        )
                     )
                 return thread_id, response.status_code
             finally:
@@ -102,3 +113,88 @@ class ListingConcurrencyTests(TransactionTestCase):
         self.assertIsNotNone(self.listing.deleted_at)
         self.assertFalse(self.listing.is_active)
         self.assertEqual(self.listing.title, original_title)
+
+    def booking_request(self):
+        tenant = get_user_model().objects.create_user(
+            email="p7-race-tenant@example.invalid", display_name="Tenant"
+        )
+        tenant.groups.add(Group.objects.get_or_create(name="Tenant")[0])
+        client = APIClient()
+        client.force_authenticate(tenant)
+        start = timezone.localdate() + timedelta(days=5)
+        return client, {
+            "listing_id": self.listing.pk,
+            "check_in": start.isoformat(),
+            "check_out": (start + timedelta(days=2)).isoformat(),
+        }
+
+    def test_create_before_delete_blocks_delete(self):
+        tenant, payload = self.booking_request()
+
+        def create(client):
+            self.assertEqual(tenant.post("/api/bookings/", payload).status_code, 201)
+
+        self.assertEqual(
+            self.race(create, second_action=lambda client: client.delete(self.url)), 409
+        )
+        self.listing.refresh_from_db()
+        self.assertTrue(self.listing.is_active)
+        self.assertEqual(
+            Booking.objects.filter(
+                listing=self.listing, status=Booking.Status.PENDING
+            ).count(),
+            1,
+        )
+
+    def test_delete_before_create_blocks_create(self):
+        tenant, payload = self.booking_request()
+
+        def delete(client):
+            self.assertEqual(client.delete(self.url).status_code, 204)
+
+        self.assertEqual(
+            self.race(
+                delete,
+                second_action=lambda client: tenant.post("/api/bookings/", payload),
+            ),
+            404,
+        )
+        self.assertFalse(Booking.objects.filter(listing=self.listing).exists())
+
+    def test_confirm_before_delete_blocks_delete(self):
+        tenant, payload = self.booking_request()
+        booking = tenant.post("/api/bookings/", payload)
+        self.assertEqual(booking.status_code, 201)
+        confirm_url = f"/api/bookings/{booking.data['id']}/confirm/"
+
+        def confirm(client):
+            self.assertEqual(client.post(confirm_url).status_code, 200)
+
+        self.assertEqual(
+            self.race(confirm, second_action=lambda client: client.delete(self.url)),
+            409,
+        )
+        self.listing.refresh_from_db()
+        self.assertTrue(self.listing.is_active)
+        self.assertEqual(
+            Booking.objects.get(pk=booking.data["id"]).status, Booking.Status.CONFIRMED
+        )
+
+    def test_delete_before_confirm_does_not_strand_pending(self):
+        tenant, payload = self.booking_request()
+        booking = tenant.post("/api/bookings/", payload)
+        self.assertEqual(booking.status_code, 201)
+        confirm_url = f"/api/bookings/{booking.data['id']}/confirm/"
+
+        def delete(client):
+            self.assertEqual(client.delete(self.url).status_code, 409)
+
+        self.assertEqual(
+            self.race(delete, second_action=lambda client: client.post(confirm_url)),
+            200,
+        )
+        self.listing.refresh_from_db()
+        self.assertTrue(self.listing.is_active)
+        self.assertEqual(
+            Booking.objects.get(pk=booking.data["id"]).status, Booking.Status.CONFIRMED
+        )

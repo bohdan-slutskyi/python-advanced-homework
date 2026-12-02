@@ -19,6 +19,12 @@ class ListingCatalogQuerySerializer(serializers.Serializer):
         required=False, max_digits=10, decimal_places=2, min_value=Decimal("0")
     )
     city = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    city_ags = serializers.RegexField(
+        regex=r"\A[0-9]{8}\Z",
+        required=False,
+        trim_whitespace=False,
+        help_text="Filter by official municipality code.",
+    )
     district = serializers.CharField(required=False, allow_blank=True, max_length=120)
     rooms_min = serializers.IntegerField(required=False, min_value=1)
     rooms_max = serializers.IntegerField(required=False, min_value=1)
@@ -38,6 +44,7 @@ class ListingCatalogQuerySerializer(serializers.Serializer):
             "rooms_min",
             "rooms_max",
             "housing_type",
+            "city_ags",
             "ordering",
         )
         errors = {
@@ -86,6 +93,8 @@ class ListingCatalogQuerySerializer(serializers.Serializer):
         for key in ("city", "district"):
             if value := params.get(key):
                 queryset = queryset.filter(**{f"{key}__name__iexact": value})
+        if "city_ags" in params:
+            queryset = queryset.filter(city__ags=params["city_ags"])
         if "housing_type" in params:
             queryset = queryset.filter(housing_type=params["housing_type"])
         if params.get("ordering") == "popular":

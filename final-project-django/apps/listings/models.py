@@ -1,26 +1,48 @@
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.core.validators import (
+    MaxLengthValidator,
+    MaxValueValidator,
+    MinValueValidator,
+    RegexValidator,
+)
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, Value
+from django.db.models.functions import Length
+from django.db.models.lookups import LessThanOrEqual
 from django.utils.translation import gettext_lazy as _
 
 MAX_ROOMS = 100
+MAX_DESCRIPTION_LENGTH = 5000
 
 
 class City(models.Model):
     """Controlled municipality catalogue; populated by migrations/admin."""
 
-    name = models.CharField(_("name"), max_length=120, unique=True)
+    name = models.CharField(_("name"), max_length=120, db_index=True)
+    ags = models.CharField(
+        _("municipality code"),
+        max_length=8,
+        unique=True,
+        validators=[
+            RegexValidator(r"\A[0-9]{8}\Z", "AGS must contain eight ASCII digits.")
+        ],
+    )
 
     class Meta:
         verbose_name = _("city")
         verbose_name_plural = _("cities")
-        ordering = ["name"]
+        ordering = ["name", "ags"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ags__regex=r"^[0-9]{8}$") & ~Q(ags__regex=r"[^0-9]"),
+                name="city_ags_ascii_digits",
+            ),
+        ]
 
     def __str__(self):
-        return self.name
+        return f"{self.name} ({self.ags})"
 
 
 class District(models.Model):
@@ -42,7 +64,7 @@ class District(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.name}, {self.city.name}"
+        return f"{self.name}, {self.city}"
 
 
 class CountryCode(models.TextChoices):
@@ -67,7 +89,11 @@ class Listing(models.Model):
         verbose_name=_("landlord"),
     )
     title = models.CharField(_("title"), max_length=200)
-    description = models.TextField(_("description"))
+    description = models.TextField(
+        _("description"),
+        max_length=MAX_DESCRIPTION_LENGTH,
+        validators=[MaxLengthValidator(MAX_DESCRIPTION_LENGTH)],
+    )
     country_code = models.CharField(
         _("country code"),
         max_length=2,
@@ -130,6 +156,12 @@ class Listing(models.Model):
         verbose_name_plural = _("listings")
         ordering = ["-created_at", "-id"]
         constraints = [
+            models.CheckConstraint(
+                condition=LessThanOrEqual(
+                    Length("description"), Value(MAX_DESCRIPTION_LENGTH)
+                ),
+                name="listing_description_length",
+            ),
             models.CheckConstraint(
                 condition=Q(country_code=CountryCode.GERMANY.value),
                 name="listing_country_de",

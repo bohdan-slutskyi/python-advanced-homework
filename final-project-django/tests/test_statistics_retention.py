@@ -25,6 +25,9 @@ class StatisticsRetentionTests(TestCase):
             )
             for i in range(3)
         ]
+        cls.owner = get_user_model().objects.create_user(
+            email="retention-owner@example.invalid", display_name="Owner"
+        )
         cls.recent = cls.make_listing("Recent listing")
         cls.stale = cls.make_listing("Stale listing")
         cls.zero = cls.make_listing("No views")
@@ -32,7 +35,7 @@ class StatisticsRetentionTests(TestCase):
     @classmethod
     def make_listing(cls, title):
         return Listing.objects.create(
-            landlord=cls.users[0],
+            landlord=cls.owner,
             title=title,
             description="Retention boundary",
             city=City.objects.get(name="Berlin"),

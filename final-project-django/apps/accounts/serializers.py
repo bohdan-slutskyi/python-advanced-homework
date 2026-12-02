@@ -1,12 +1,16 @@
+import logging
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 class CanonicalEmailField(serializers.EmailField):
@@ -60,8 +64,16 @@ class RegisterSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         try:
             with transaction.atomic():
+                try:
+                    group = Group.objects.get(name="Tenant")
+                except Group.DoesNotExist as exc:
+                    logger.error(
+                        "Registration unavailable: required Tenant group is missing."
+                    )
+                    raise APIException(
+                        "Registration is temporarily unavailable."
+                    ) from exc
                 user = User.objects.create_user(**validated_data)
-                group = Group.objects.get(name="Tenant")
                 user.groups.add(group)
         except IntegrityError as exc:
             if not _is_duplicate_email(exc):

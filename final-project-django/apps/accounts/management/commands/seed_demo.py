@@ -102,12 +102,12 @@ class Command(BaseCommand):
             listings = []
             # Only validated city/district pairs, not Faker-generated place names.
             location_options = (
-                ("Berlin", "Mitte"),
-                ("Berlin", "Kreuzberg"),
-                ("Hamburg", None),
-                ("Hannover", "Mitte"),
-                ("Hannover", "List"),
-                ("Köln", None),
+                ("11000000", "Mitte"),
+                ("11000000", "Kreuzberg"),
+                ("02000000", None),
+                ("03241001", "Mitte"),
+                ("03241001", "List"),
+                ("05315000", None),
             )
             housing_types = list(Listing.HousingType.values)
             for i in range(listings_n):
@@ -115,8 +115,8 @@ class Command(BaseCommand):
                 title = f"[DEMO {seed}] Listing {i:05d}"
                 listing = Listing.objects.filter(landlord=landlord, title=title).first()
                 if listing is None:
-                    city_name, district_name = rng.choice(location_options)
-                    city = City.objects.get(name=city_name)
+                    city_ags, district_name = rng.choice(location_options)
+                    city = City.objects.get(ags=city_ags)
                     district = (
                         District.objects.get(city=city, name=district_name)
                         if district_name

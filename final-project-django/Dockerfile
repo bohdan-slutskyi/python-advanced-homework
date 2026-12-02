@@ -31,7 +31,7 @@ COPY --chown=django:django manage.py ./
 COPY --chown=django:django config/ ./config/
 COPY --chown=django:django apps/ ./apps/
 COPY --chown=django:django tests/ ./tests/
-COPY --chown=django:django infra/smoke_container.py ./infra/smoke_container.py
+COPY --chown=django:django infra/smoke_container.py infra/demo_flow.py ./infra/
 
 USER django
 EXPOSE 8000

@@ -41,7 +41,9 @@ class BookingConcurrencyTests(TransactionTestCase):
             landlord=self.owner,
             title="One calendar",
             description="InnoDB booking test",
-            city=City.objects.get_or_create(name="Hildesheim")[0],
+            city=City.objects.get_or_create(
+                ags="03254021", defaults={"name": "Hildesheim"}
+            )[0],
             postal_code="31134",
             street="Street",
             house_number="2",

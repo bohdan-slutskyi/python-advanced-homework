@@ -76,11 +76,11 @@ class ModelIntegrityTests(TestCase):
     @skipUnless(
         connection.vendor == "mysql", "MySQL case-insensitive geography collation"
     )
-    def test_mysql_case_insensitive_unique_geography_names(self):
+    def test_mysql_unique_city_code_and_case_insensitive_district_name(self):
         self.assertNotEqual(self.mitte_berlin.pk, self.mitte_hannover.pk)
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
-                City.objects.create(name="BERLIN")
+                City.objects.create(name="BERLIN", ags=self.berlin.ags)
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 District.objects.create(city=self.berlin, name="MITTE")

@@ -4,7 +4,9 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -81,6 +83,45 @@ class BookingAPITests(TestCase):
             tenant=tenant or self.tenant,
             check_in=start or self.start,
             check_out=end or self.end,
+        )
+
+    def test_booking_lists_and_detail_do_not_eager_load_unneeded_relations(self):
+        booking = self.pending()
+
+        def measure(user, url, expected_joins):
+            self.auth(user)
+            with CaptureQueriesContext(connection) as queries:
+                result = self.client.get(url)
+            self.assertEqual(result.status_code, 200, result.data)
+            selects = [
+                q["sql"]
+                for q in queries
+                if q["sql"].lstrip().upper().startswith("SELECT")
+            ]
+            booking_selects = [
+                sql
+                for sql in selects
+                if "bookings_booking" in sql and "COUNT(" not in sql.upper()
+            ]
+            self.assertEqual(len(booking_selects), 1)
+            sql = booking_selects[0]
+            self.assertEqual(sql.upper().count(" JOIN "), expected_joins)
+            self.assertNotIn("accounts_user", sql)
+            self.assertNotIn("description", sql)
+            return len(selects)
+
+        first = measure(self.tenant, "/api/bookings/", 0)
+        owner_first = measure(self.owner, "/api/bookings/?role=landlord", 1)
+        for _ in range(11):
+            self.pending()
+        self.assertEqual(measure(self.tenant, "/api/bookings/", 0), first)
+        self.assertEqual(
+            measure(self.owner, "/api/bookings/?role=landlord", 1), owner_first
+        )
+        measure(self.tenant, f"/api/bookings/{booking.pk}/", 1)
+        self.auth(self.other_tenant)
+        self.assertEqual(
+            self.client.get(f"/api/bookings/{booking.pk}/").status_code, 404
         )
 
     def test_authentication_tenant_group_and_dual_role_self_booking(self):

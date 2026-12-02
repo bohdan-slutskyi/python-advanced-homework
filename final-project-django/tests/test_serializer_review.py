@@ -96,6 +96,26 @@ class AccountSerializerReviewTests(TestCase):
                 serializer.save()
         self.assertFalse(User.objects.filter(email="fk@example.invalid").exists())
 
+    def test_registration_missing_tenant_group_returns_json_and_no_user(self):
+        Group.objects.filter(name="Tenant").update(name="MissingTenant")
+        email = "missing-group@example.invalid"
+        with self.assertLogs("apps.accounts.serializers", level="ERROR") as log:
+            response = self.client.post(
+                "/api/auth/register/",
+                self.registration(email),
+                format="json",
+                HTTP_ACCEPT="application/json",
+            )
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertEqual(
+            response.json(), {"detail": "Registration is temporarily unavailable."}
+        )
+        self.assertFalse(User.objects.filter(email=email).exists())
+        self.assertEqual(len(log.output), 1)
+        self.assertNotIn(email, log.output[0])
+        self.assertNotIn(PASSWORD, log.output[0])
+
     def test_logout_schema_has_no_response_body(self):
         self.assertEqual(
             self.client.post(

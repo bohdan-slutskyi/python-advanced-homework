@@ -4,6 +4,20 @@ from rest_framework.fields import empty
 from .models import City, District, Listing
 
 
+class CityNameField(serializers.CharField):
+    def to_representation(self, value):
+        return value.name
+
+
+class CityCatalogueSerializer(serializers.ModelSerializer):
+    city = serializers.CharField(source="name", read_only=True)
+    city_ags = serializers.CharField(source="ags", read_only=True)
+
+    class Meta:
+        model = City
+        fields = ("city", "city_ags")
+
+
 class DistrictNameField(serializers.CharField):
     def to_representation(self, value):
         return value.name
@@ -18,10 +32,30 @@ class ListingActivityField(serializers.BooleanField):
         return dictionary.get(self.field_name, empty)
 
 
+class MunicipalityCodeField(serializers.RegexField):
+    """AGS is a string; a blank form control means the optional code is omitted."""
+
+    def get_value(self, dictionary):
+        return dictionary.get(self.field_name, empty)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, str):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
 class ListingWriteSerializer(serializers.ModelSerializer):
     """Input contract; ownership and timestamps are never client-controlled."""
 
-    city = serializers.CharField(max_length=120)
+    city = CityNameField(max_length=120)
+    city_ags = MunicipalityCodeField(
+        regex=r"\A[0-9]{8}\Z",
+        allow_blank=True,
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+        help_text="Official eight-digit municipality code as a string; blank means omitted. Required for ambiguous city names.",
+    )
     district = DistrictNameField(
         max_length=120, required=False, allow_blank=True, allow_null=True
     )
@@ -38,6 +72,7 @@ class ListingWriteSerializer(serializers.ModelSerializer):
             "title",
             "description",
             "city",
+            "city_ags",
             "district",
             "postal_code",
             "street",
@@ -51,15 +86,37 @@ class ListingWriteSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         city_name = attrs.pop("city", None)
+        city_ags = attrs.pop("city_ags", None) or None
         district_provided = "district" in attrs
         district_name = attrs.pop("district", None)
         city = self.instance.city if self.instance else None
-        if city_name is not None:
-            city = City.objects.filter(name__iexact=city_name.strip()).first()
+        if city_ags is not None:
+            city = City.objects.filter(ags=city_ags).first()
             if city is None:
+                raise serializers.ValidationError(
+                    {"city_ags": "Unknown municipality code."}
+                )
+            if (
+                city_name is not None
+                and not City.objects.filter(
+                    pk=city.pk, name__iexact=city_name.strip()
+                ).exists()
+            ):
+                raise serializers.ValidationError(
+                    {"city_ags": "Municipality code does not match city."}
+                )
+            attrs["city"] = city
+        elif city_name is not None:
+            matches = list(City.objects.filter(name__iexact=city_name.strip())[:2])
+            if not matches:
                 raise serializers.ValidationError(
                     {"city": "Unknown city; use a registered German city."}
                 )
+            if len(matches) > 1:
+                raise serializers.ValidationError(
+                    {"city": "Ambiguous city name; supply city_ags."}
+                )
+            city = matches[0]
             attrs["city"] = city
         if city is None:
             raise serializers.ValidationError({"city": "This field is required."})
@@ -97,6 +154,7 @@ class ListingPublicSerializer(serializers.ModelSerializer):
 
     landlord_id = serializers.IntegerField(read_only=True)
     city = serializers.CharField(source="city.name", read_only=True)
+    city_ags = serializers.CharField(source="city.ags", read_only=True)
     district = DistrictNameField(read_only=True)
 
     class Meta:
@@ -108,6 +166,7 @@ class ListingPublicSerializer(serializers.ModelSerializer):
             "description",
             "country_code",
             "city",
+            "city_ags",
             "district",
             "postal_code",
             "street",

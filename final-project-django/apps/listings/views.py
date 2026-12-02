@@ -2,17 +2,19 @@ from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import permissions, status, viewsets
+from rest_framework import generics, permissions, status, viewsets
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from apps.bookings.models import Booking
 from apps.statistics.services import record_listing_view, record_search
 from config.api import RequestActionMixin
 
 from .filters import ListingCatalogQuerySerializer
-from .models import Listing
+from .models import City, Listing
 from .permissions import IsLandlord, IsListingOwner
 from .serializers import (
+    CityCatalogueSerializer,
     ListingOwnerSerializer,
     ListingPublicSerializer,
     ListingWriteSerializer,
@@ -23,6 +25,22 @@ class ListingConflict(APIException):
     status_code = 409
     default_detail = "The listing is busy; retry the request."
     default_code = "listing_conflict"
+
+
+def _ensure_can_hide(listing):
+    """Call only after obtaining the Listing row lock."""
+    today = timezone.localdate()
+    if (
+        Booking.objects.filter(listing_id=listing.pk)
+        .filter(
+            Q(status=Booking.Status.PENDING, check_in__gt=today)
+            | Q(status=Booking.Status.CONFIRMED, check_out__gt=today)
+        )
+        .exists()
+    ):
+        raise ListingConflict(
+            "Resolve pending bookings and complete confirmed stays before hiding this listing."
+        )
 
 
 def _run_locked(operation):
@@ -55,7 +73,17 @@ def _run_locked(operation):
         request=ListingWriteSerializer, responses={201: ListingOwnerSerializer}
     ),
     partial_update=extend_schema(
-        request=ListingWriteSerializer, responses=ListingOwnerSerializer
+        request=ListingWriteSerializer,
+        responses={
+            200: ListingOwnerSerializer,
+            409: {"type": "object", "properties": {"detail": {"type": "string"}}},
+        },
+    ),
+    destroy=extend_schema(
+        responses={
+            204: None,
+            409: {"type": "object", "properties": {"detail": {"type": "string"}}},
+        }
     ),
 )
 class ListingViewSet(RequestActionMixin, viewsets.ModelViewSet):
@@ -133,6 +161,11 @@ class ListingViewSet(RequestActionMixin, viewsets.ModelViewSet):
                 instance, data=request.data, partial=kwargs.pop("partial", False)
             )
             serializer.is_valid(raise_exception=True)
+            if (
+                instance.is_active
+                and serializer.validated_data.get("is_active") is False
+            ):
+                _ensure_can_hide(instance)
             if serializer.validated_data:
                 self.perform_update(serializer)
             return Response(
@@ -148,6 +181,13 @@ class ListingViewSet(RequestActionMixin, viewsets.ModelViewSet):
         return _run_locked(lambda: operation(request, *args, **kwargs))
 
     def perform_destroy(self, instance):
+        _ensure_can_hide(instance)
         instance.deleted_at = timezone.now()
         instance.is_active = False
         instance.save(update_fields=["deleted_at", "is_active", "updated_at"])
+
+
+class CityCatalogueView(generics.ListAPIView):
+    permission_classes = [permissions.AllowAny]
+    serializer_class = CityCatalogueSerializer
+    queryset = City.objects.all()

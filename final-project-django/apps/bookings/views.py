@@ -51,7 +51,7 @@ class BookingViewSet(
         user = self.request.user
         if not user.is_authenticated:
             return Booking.objects.none()
-        qs = Booking.objects.select_related("listing", "tenant")
+        qs = Booking.objects.all()
         if self.action != "list":
             return qs.filter(Q(tenant_id=user.pk) | Q(listing__landlord_id=user.pk))
 

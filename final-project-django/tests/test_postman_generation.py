@@ -35,7 +35,7 @@ class PostmanGenerationTests(SimpleTestCase):
         collection = json.loads(
             (POSTMAN / "Django.postman_collection.json").read_text()
         )
-        self.assertEqual(sum(len(group["item"]) for group in collection["item"]), 41)
+        self.assertEqual(sum(len(group["item"]) for group in collection["item"]), 46)
 
         for folder in collection["item"]:
             if folder["name"] not in ("Demo flow", "Bookings"):

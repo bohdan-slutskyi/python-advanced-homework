@@ -1,6 +1,6 @@
 """Privacy-scoped history and non-identifying popularity aggregates."""
 
-from django.db.models import Count
+from django.db.models import Count, F
 from django.db.models.functions import Lower
 from rest_framework import generics, permissions
 
@@ -31,9 +31,13 @@ class ViewHistoryView(generics.ListAPIView):
     serializer_class = ViewHistorySerializer
 
     def get_queryset(self):
-        return ViewEvent.objects.filter(
-            viewer=self.request.user, created_at__gte=retention_cutoff()
-        ).order_by("-created_at", "-id")
+        return (
+            ViewEvent.objects.filter(
+                viewer=self.request.user, created_at__gte=retention_cutoff()
+            )
+            .exclude(viewer_id=F("listing__landlord_id"))
+            .order_by("-created_at", "-id")
+        )
 
 
 class PopularSearchesView(generics.ListAPIView):

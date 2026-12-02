@@ -6,7 +6,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts.views import LoginView, LogoutView, MeView, RegisterView
 from apps.bookings.views import BookingViewSet
-from apps.listings.views import ListingViewSet
+from apps.listings.views import CityCatalogueView, ListingViewSet
 from apps.reviews.views import ListingReviewsView, ReviewViewSet
 from apps.statistics.views import (
     PopularListingsView,
@@ -26,6 +26,7 @@ urlpatterns = [
         "api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="api_docs"
     ),
     path("admin/", admin.site.urls),
+    path("api/cities/", CityCatalogueView.as_view(), name="city-catalogue"),
     path("api/auth/register/", RegisterView.as_view(), name="register"),
     path("api/auth/login/", LoginView.as_view(), name="login"),
     path("api/auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),

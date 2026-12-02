@@ -2,6 +2,8 @@
 
 **Исходное ревью:** 17.11.2026. **Актуализация 21.11.2026:** новые `listings.0004`/`bookings.0004` проверены на клоне и основной локальной MySQL; 90/90 тестов PASS. Подробности — [проверке моделей](../model-integrity-2026-11-21.md). Решения D01–D14, источники и оставшиеся вопросы: [decisions.md](decisions.md). Диаграмма: [er-diagram.mmd](er-diagram.mmd).
 
+**Актуализация 02.12.2026:** D22–D25, AGS и ограничения длины; миграции проверены на временной MySQL.
+
 ## Состав и связи
 
 **9 логических сущностей:** CustomUser, штатная Django Group, City, District, Listing, Booking, Review, SearchEvent, ViewEvent. **10 узлов диаграммы** с автоматической связующей таблицей User.groups. Встроенные auth/admin/token таблицы инфраструктурные и здесь не перечисляются. Отдельного Property **нет**: один Listing является сдаваемой единицей жилья, местом, предложением и долговечным идентификатором для отзывов и бронирований; адресная уникальность не вводится. Это сознательное упрощение, а не требование LMS. Не исключает обхода рейтинга путём создания нового дубликата — такой риск остаётся.
@@ -10,7 +12,7 @@
 |---|---|---|
 | CustomUser (accounts) | PK BigAutoField, email UNIQUE, display_name, password, is_active, date_joined, штатные поля AbstractUser/PermissionsMixin | AUTH_USER_MODEL до первой миграции, email для логина; нормализация и проверка case-insensitive уникальности на конкретной MySQL collation |
 | auth.Group + User.groups | штатная Django auth_group и M2M через user_id/group_id UNIQUE вместе | Tenant и Landlord не исключают друг друга, User.role запрещён; регистрация назначает Tenant, Landlord — доверенный staff/seed |
-| City / District (listings) | City(name UNIQUE), District(city FK, name), UNIQUE(city,name) | Контролируемые географические справочники, расширяемые Django admin |
+| City / District (listings) | City(ags UNIQUE, name INDEX), District(city FK, name), UNIQUE(city,name) | Контролируемые географические справочники, расширяемые Django admin |
 | Listing (listings) | PK, landlord FK User, city FK City, district FK District nullable, legacy_city/legacy_district (архив), title, description, country_code, postal_code, street, house_number, unit_number, housing_type Choices, rooms, price_per_night Decimal, is_active, deleted_at, created_at, updated_at | Справочники вместо свободного текста; legacy-значения только для сверки. country_code DE, 1 <= rooms <= 100, price>0, нет UNIQUE адреса, soft DELETE |
 | Booking (bookings) | PK, listing FK, tenant FK, check_in, check_out, status Choices, total_price Decimal(13,2) nullable для legacy, cancelled_at, created_at, updated_at | Снимок стоимости новых броней, CHECK CANCELLED ⇔ cancelled_at NOT NULL, CHECK total_price>0 либо NULL исторический; PROTECT сохраняет историю |
 | Review (reviews) | PK, booking OneToOne UNIQUE, rating, comment, created_at, updated_at | рейтинг 1–5; автор и Listing определяются через Booking, не дублируются; отзыв после завершённой CONFIRMED брони, создание до checkout+30 включительно |
@@ -25,11 +27,11 @@ CustomUser 1:N Listing (landlord); CustomUser 1:N Booking (tenant); Listing 1:N 
 
 ## Правила ссылочной целостности и валидаторы
 
-- PK/FK/NOT NULL/UNIQUE: User.email, Review.booking_id и штатная User.groups(user_id,group_id). DB CHECK: 1 <= Listing.rooms <= 100, Listing.price_per_night>0, Booking.check_in<check_out, Review.rating BETWEEN 1 AND 5 на проверенной версии MySQL (CHECK применяются MySQL начиная с 8.0.16).
+- PK/FK/NOT NULL/UNIQUE: User.email, City.ags, Review.booking_id и штатная User.groups(user_id,group_id). DB CHECK: 1 <= Listing.rooms <= 100, Listing.price_per_night>0, Booking.check_in<check_out, Review.rating BETWEEN 1 AND 5, длины description <= 5000, comment <= 2000, AGS из 8 ASCII-цифр на проверенной версии MySQL (CHECK применяются MySQL начиная с 8.0.16).
 - FK Booking.listing, Booking.tenant, Listing.landlord, Review.booking: Django on_delete=PROTECT для истории. Это ORM-поведение; SQL FK сами по себе нельзя представлять как автоматически созданное ON DELETE PROTECT. Для аналитики user/viewer nullable; стратегию физического удаления/анонимизации определить до публикации.
 - Инварианты, которые CHECK не выражает: check_in > текущей даты Europe/Berlin для новой PENDING-заявки, период не дальше 365 дней, длительность 1–365 ночей (проектные ограничения, не LMS); права и членство в Groups; доступность Listing; невозможность брони собственником; отсутствие пересечений CONFIRMED; право отзыва только для завершённого проживания и создание не позднее checkout+30 календарных дней (Europe/Berlin, в сервисе create_review; PATCH не ограничен этим сроком). Первые проверки дат/доступности/self-booking реализованы в `Booking.clean()`, eligibility — в `Review.clean()`, но сервисы API должны явно вызывать валидацию. Отсутствие пересечений подтвердить транзакционным сервисом на этапе 4.
 - Choices должны использоваться в Django и валидироваться в сервисе/DRF; MySQL не гарантирует их без дополнительного DB CHECK. Отсутствие ключа группы в запросе не должно самовольно давать Landlord.
-- Неактивные и soft-deleted Listing исключаются из публичной выдачи; исторические Booking/Review не удаляются. Подтверждённые брони при деактивации/удалении Listing сохраняются.
+- Неактивные и soft-deleted Listing исключаются из публичной выдачи; исторические Booking/Review не удаляются. Будущая PENDING и незавершённая CONFIRMED блокируют деактивацию и DELETE (D22); история сохраняется.
 
 ## Бронирование: конечный автомат
 

@@ -7,15 +7,16 @@ from .models import City, District
 
 @admin.register(City)
 class CityAdmin(admin.ModelAdmin):
-    search_fields = ("name",)
-    ordering = ("name",)
+    list_display = ("name", "ags")
+    search_fields = ("name", "ags")
+    ordering = ("name", "ags")
 
 
 @admin.register(District)
 class DistrictAdmin(admin.ModelAdmin):
     list_display = ("name", "city")
     list_filter = ("city",)
-    search_fields = ("name", "city__name")
+    search_fields = ("name", "city__name", "city__ags")
     list_select_related = ("city",)
     ordering = ("city__name", "name")
 
