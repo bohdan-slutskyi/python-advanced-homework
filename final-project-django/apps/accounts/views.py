@@ -7,6 +7,8 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from config.schema import detail_error
+
 from .serializers import LoginSerializer, LogoutSerializer, RegisterSerializer
 
 
@@ -62,14 +64,17 @@ class MeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(
-        responses=inline_serializer(
-            name="CurrentUser",
-            fields={
-                "id": serializers.IntegerField(),
-                "email": serializers.EmailField(),
-                "display_name": serializers.CharField(),
-            },
-        )
+        responses={
+            200: inline_serializer(
+                name="CurrentUser",
+                fields={
+                    "id": serializers.IntegerField(),
+                    "email": serializers.EmailField(),
+                    "display_name": serializers.CharField(),
+                },
+            ),
+            401: detail_error("Authentication credentials missing or invalid."),
+        }
     )
     def get(self, request):
         return Response(

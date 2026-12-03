@@ -12,8 +12,10 @@ from rest_framework.response import Response
 
 from apps.listings.models import Listing
 from config.api import IsTenant, RequestActionMixin
+from config.schema import detail_error, validation_error
 
 from .models import Review
+from .permissions import IsReviewAuthor
 from .serializers import (
     ReviewCreateSerializer,
     ReviewPublicSerializer,
@@ -54,6 +56,10 @@ class ReviewViewSet(
             return [permissions.AllowAny()]
         if action == "create":
             return [permissions.IsAuthenticated(), IsTenant()]
+        if action == "partial_update":
+            # BrowsableAPIRenderer also calls object permissions for PATCH.
+            # The owner-filtered queryset and service retain the HTTP 404 contract.
+            return [permissions.IsAuthenticated(), IsReviewAuthor()]
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
@@ -68,7 +74,16 @@ class ReviewViewSet(
 
     @extend_schema(
         request=ReviewCreateSerializer,
-        responses={201: ReviewReadSerializer},
+        responses={
+            201: ReviewReadSerializer,
+            400: validation_error("Invalid review fields or stay/review deadline."),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("Tenant membership is required."),
+            404: detail_error("Booking not found."),
+            409: detail_error(
+                "The booking already has a review, or a lock conflict occurred."
+            ),
+        },
         description=(
             "Create one review for your confirmed stay from the checkout day through "
             "30 calendar days after checkout (Europe/Berlin), inclusive. "
@@ -83,7 +98,16 @@ class ReviewViewSet(
             ReviewReadSerializer(review).data, status=status.HTTP_201_CREATED
         )
 
-    @extend_schema(request=ReviewUpdateSerializer, responses=ReviewReadSerializer)
+    @extend_schema(
+        request=ReviewUpdateSerializer,
+        responses={
+            200: ReviewReadSerializer,
+            400: validation_error("Invalid review fields or stay."),
+            401: detail_error("Authentication credentials missing or invalid."),
+            404: detail_error("Review not found or not authored by the user."),
+            409: detail_error("Review lock conflict."),
+        },
+    )
     def partial_update(self, request, *args, **kwargs):
         review = self.get_object()
         serializer = self.get_serializer(review, data=request.data, partial=True)

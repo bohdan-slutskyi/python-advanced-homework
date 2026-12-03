@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from apps.bookings.models import Booking
 from apps.statistics.services import record_listing_view, record_search
 from config.api import RequestActionMixin
+from config.schema import detail_error, validation_error
 
 from .filters import ListingCatalogQuerySerializer
 from .models import City, Listing
@@ -56,7 +57,10 @@ def _run_locked(operation):
 @extend_schema_view(
     list=extend_schema(
         parameters=[ListingCatalogQuerySerializer],
-        responses=ListingPublicSerializer(many=True),
+        responses={
+            200: ListingPublicSerializer(many=True),
+            400: validation_error("Invalid catalog parameters or filter range."),
+        },
     ),
     retrieve=extend_schema(
         description="Public detail omits unit_number. Only the listing owner receives it.",
@@ -70,19 +74,40 @@ def _run_locked(operation):
         },
     ),
     create=extend_schema(
-        request=ListingWriteSerializer, responses={201: ListingOwnerSerializer}
+        request=ListingWriteSerializer,
+        responses={
+            201: ListingOwnerSerializer,
+            400: validation_error(
+                "Invalid listing fields, including inconsistent city/AGS."
+            ),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("Landlord membership is required."),
+        },
     ),
     partial_update=extend_schema(
         request=ListingWriteSerializer,
         responses={
             200: ListingOwnerSerializer,
-            409: {"type": "object", "properties": {"detail": {"type": "string"}}},
+            400: validation_error(
+                "Invalid listing fields, including inconsistent city/AGS."
+            ),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("Landlord membership or listing ownership is required."),
+            404: detail_error("Listing not found."),
+            409: detail_error(
+                "Active bookings prevent hiding the listing, or a lock conflict occurred."
+            ),
         },
     ),
     destroy=extend_schema(
         responses={
             204: None,
-            409: {"type": "object", "properties": {"detail": {"type": "string"}}},
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("Landlord membership or listing ownership is required."),
+            404: detail_error("Listing not found."),
+            409: detail_error(
+                "Active bookings prevent hiding the listing, or a lock conflict occurred."
+            ),
         }
     ),
 )

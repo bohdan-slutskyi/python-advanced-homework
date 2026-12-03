@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.listings.permissions import IsLandlord
 from config.api import IsTenant, RequestActionMixin
+from config.schema import detail_error, validation_error
 
 from .choices import BookingRole, BookingScope
 from .models import Booking
@@ -90,7 +91,19 @@ class BookingViewSet(
         return super().list(request, *args, **kwargs)
 
     @extend_schema(
-        request=BookingCreateSerializer, responses={201: BookingReadSerializer}
+        request=BookingCreateSerializer,
+        responses={
+            201: BookingReadSerializer,
+            400: validation_error("Invalid booking fields or dates."),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error(
+                "Tenant membership is required; own listings cannot be booked."
+            ),
+            404: detail_error("Listing not found."),
+            409: detail_error(
+                "Listing is inactive, dates overlap, or a lock conflict occurred."
+            ),
+        },
     )
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -100,19 +113,53 @@ class BookingViewSet(
             BookingReadSerializer(booking).data, status=status.HTTP_201_CREATED
         )
 
-    @extend_schema(request=None, responses=BookingReadSerializer)
+    @extend_schema(
+        request=None,
+        responses={
+            200: BookingReadSerializer,
+            400: validation_error("Booking model validation failed."),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("The actor lacks the required role or permission."),
+            404: detail_error("Booking not found."),
+            409: detail_error(
+                "Invalid booking state, unavailable listing, past check-in, overlapping dates or lock conflict."
+            ),
+        },
+    )
     @action(detail=True, methods=["post"])
     def confirm(self, request, pk=None):
         booking = confirm_booking(booking_id=self.get_object().pk, actor=request.user)
         return Response(BookingReadSerializer(booking).data)
 
-    @extend_schema(request=None, responses=BookingReadSerializer)
+    @extend_schema(
+        request=None,
+        responses={
+            200: BookingReadSerializer,
+            400: validation_error("Booking model validation failed."),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("The actor lacks the required role or permission."),
+            404: detail_error("Booking not found."),
+            409: detail_error("Invalid booking state or lock conflict."),
+        },
+    )
     @action(detail=True, methods=["post"])
     def reject(self, request, pk=None):
         booking = reject_booking(booking_id=self.get_object().pk, actor=request.user)
         return Response(BookingReadSerializer(booking).data)
 
-    @extend_schema(request=None, responses=BookingReadSerializer)
+    @extend_schema(
+        request=None,
+        responses={
+            200: BookingReadSerializer,
+            400: validation_error("Booking model validation failed."),
+            401: detail_error("Authentication credentials missing or invalid."),
+            403: detail_error("The actor lacks the required role or permission."),
+            404: detail_error("Booking not found."),
+            409: detail_error(
+                "Invalid booking state, cancellation deadline passed or lock conflict."
+            ),
+        },
+    )
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         booking = cancel_booking(booking_id=self.get_object().pk, actor=request.user)
