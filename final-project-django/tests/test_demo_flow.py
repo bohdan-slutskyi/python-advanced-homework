@@ -8,6 +8,7 @@ from unittest import skipUnless
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
+from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
 from django.test import LiveServerTestCase, TestCase
@@ -65,6 +66,8 @@ class DemoCatalogueTests(TestCase):
 @skipUnless(connection.vendor == "mysql", "Live demo acceptance needs real MySQL")
 class LiveDemoCatalogueTests(LiveServerTestCase):
     def test_complete_http_demo_with_berlin_on_both_pages(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
         # TransactionTestCase flushes seed migrations between tests, so restore
         # only the documented catalogue/group fixtures if another test ran first.
         for role in ("Tenant", "Landlord"):

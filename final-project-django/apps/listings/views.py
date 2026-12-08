@@ -1,10 +1,11 @@
 from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 from apps.bookings.models import Booking
 from apps.statistics.services import record_listing_view, record_search
@@ -64,13 +65,23 @@ def _run_locked(operation):
     ),
     retrieve=extend_schema(
         description="Public detail omits unit_number. Only the listing owner receives it.",
+        parameters=[
+            OpenApiParameter(
+                "Retry-After",
+                int,
+                location=OpenApiParameter.HEADER,
+                response=[429],
+                description="Seconds until another request is allowed.",
+            )
+        ],
         responses={
             200: {
                 "anyOf": [
                     {"$ref": "#/components/schemas/ListingPublic"},
                     {"$ref": "#/components/schemas/ListingOwner"},
                 ]
-            }
+            },
+            429: detail_error("Anonymous listing detail rate limit exceeded."),
         },
     ),
     create=extend_schema(
@@ -114,6 +125,11 @@ def _run_locked(operation):
 class ListingViewSet(RequestActionMixin, viewsets.ModelViewSet):
     serializer_class = ListingPublicSerializer
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_throttles(self):
+        if self.action == "retrieve" and self.request.method == "GET":
+            return [AnonRateThrottle()]
+        return super().get_throttles()
 
     def get_serializer_class(self):
         if self.request_action() in {"create", "update", "partial_update"}:

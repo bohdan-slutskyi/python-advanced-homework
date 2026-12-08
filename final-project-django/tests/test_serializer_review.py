@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.cache import cache
 from django.db import IntegrityError, connection, connections
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
@@ -28,6 +29,9 @@ User = get_user_model()
 
 class AccountSerializerReviewTests(TestCase):
     def setUp(self):
+        # Independent test requests must not inherit another test's rate budget.
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.client = APIClient()
 
     def registration(self, email):

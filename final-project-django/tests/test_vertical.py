@@ -2,6 +2,7 @@ from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
@@ -30,6 +31,9 @@ LISTING = {
 
 class AccountAPITests(TestCase):
     def setUp(self):
+        # Independent test requests must not inherit another test's rate budget.
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.client = APIClient()
 
     def register(self, email="tenant@example.com", **extra):
