@@ -96,7 +96,7 @@ docker compose --profile test run --build --rm tests
 
 ## Актуальные проверки — 09.12.2026
 
-**Проверка 09.12.2026 (исходный релиз ad78273):** WhiteNoise 6.12.0 и build-time collectstatic обеспечивают Django Admin при DEBUG=false. На локальном Docker/MySQL пройдены 177/177 тестов (повторено из этой копии: 49.662 с), HTTP 77/77 и 79/79, smoke 9/9 под runserver и Gunicorn, вход/выход Superuser и доступ к Users, Groups, Cities, Districts. Отдельный демонстрационный сценарий Postman прошёл 12 запросов и 25/25 assertions на независимой синтетической БД. Модели, API и миграции не изменены. На AWS ранее проверен e979c70; обновление ad78273 и полный внешний Newman ещё предстоят.
+**Проверка 09.12.2026 (исходный релиз ad78273):** WhiteNoise 6.12.0 и build-time collectstatic обеспечивают Django Admin при DEBUG=false. На локальном Docker/MySQL пройдены 177/177 тестов (повторено из этой копии: 49.662 с), HTTP 77/77 и 79/79, smoke 9/9 под runserver и Gunicorn, вход/выход Superuser и доступ к Users, Groups, Cities, Districts. Отдельный демонстрационный сценарий Postman прошёл 12 запросов и 25/25 assertions на независимой синтетической БД. Модели, API и миграции не изменены. AWS обновлён до ad78273 на прежней изолированной MySQL: 177/177 тестов (43.353 с), HTTP 77/77 и 79/79, public HTTP 10/10, приватные Admin login page/CSS/JS 3/3. Публичный Swagger: http://13.48.205.144/api/docs/. Внешний авторизованный Newman и облачный вход Superuser не подтверждены; локальный авторизованный Admin и короткий Newman 12/25 проверены.
 
 ## Предыдущие проверки — 08.12.2026
 

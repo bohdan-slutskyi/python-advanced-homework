@@ -8,7 +8,7 @@ The existing infrastructure does not need to be recreated.
 
 ## Local release — 9 December 2026
 
-Local source release ad78273 adds WhiteNoise 6.12.0 and build-time collectstatic. HTTP Admin and static checks passed under runserver and Gunicorn; 177/177 MySQL tests and an independent 12-request demonstration (25/25 assertions) passed locally. Cloud synchronization and external authenticated Newman verification of this release are pending. The existing AWS deployment is documented below. Public read-only documentation address when the instance is running: http://13.48.205.144/api/docs/. Authentication uses the protected SSH forward, not public HTTP.
+Local source release ad78273 adds WhiteNoise 6.12.0 and build-time collectstatic. HTTP Admin and static checks passed under runserver and Gunicorn; 177/177 MySQL tests and an independent 12-request demonstration (25/25 assertions) passed locally. The same source release is now deployed on the existing AWS EC2 isolated demo. MySQL regression 177/177 (43.353 s), HTTP scenarios 77/77 and 79/79, public HTTP 10/10, and private Admin login page/CSS/JS 3/3 passed. The original demonstration volume and its records were preserved. EC2 was running on 9 December for assessment availability. External authenticated Newman and cloud superuser login remain unverified. Earlier deployment evidence is retained below. Public read-only documentation address when the instance is running: http://13.48.205.144/api/docs/. Authentication uses the protected SSH forward, not public HTTP.
 
 ## Verified demonstration release — 8 December 2026
 
