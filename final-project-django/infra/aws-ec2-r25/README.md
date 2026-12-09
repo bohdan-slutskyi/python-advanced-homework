@@ -6,6 +6,10 @@ Terraform defines the EC2, dedicated security group and imported existing
 SSH public key. Terraform state and credentials remain outside Git.
 The existing infrastructure does not need to be recreated.
 
+## Local release — 9 December 2026
+
+Local source release ad78273 adds WhiteNoise 6.12.0 and build-time collectstatic. HTTP Admin and static checks passed under runserver and Gunicorn; 177/177 MySQL tests and an independent 12-request demonstration (25/25 assertions) passed locally. Cloud synchronization and external authenticated Newman verification of this release are pending. The existing AWS deployment is documented below. Public read-only documentation address when the instance is running: http://13.48.205.144/api/docs/. Authentication uses the protected SSH forward, not public HTTP.
+
 ## Verified demonstration release — 8 December 2026
 
 Source release `e979c70c22470987e50dc39074d4ad5674b92e1c`;

@@ -32,6 +32,10 @@ def main() -> None:
     check("/api/statistics/popular-listings/", 200)
     check("/api/auth/me/", 401)
     check("/api/listings/?min_price=invalid", 400)
+    check("/admin/login/", 200)
+    assert check("/static/admin/css/base.css", 200)
+    assert check("/static/admin/css/login.css", 200)
+    assert check("/static/admin/js/theme.js", 200)
 
 
 if __name__ == "__main__":

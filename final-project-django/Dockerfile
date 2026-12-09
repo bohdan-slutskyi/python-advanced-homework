@@ -33,6 +33,10 @@ COPY --chown=django:django apps/ ./apps/
 COPY --chown=django:django tests/ ./tests/
 COPY --chown=django:django infra/smoke_container.py infra/demo_flow.py ./infra/
 
+RUN mkdir -p /app/staticfiles && chown django:django /app/staticfiles
 USER django
+# Build-time placeholders only; collectstatic requires settings, not a database.
+RUN DJANGO_SECRET_KEY=build-static-only MYSQL_DATABASE=unused MYSQL_USER=unused \
+    python manage.py collectstatic --noinput
 EXPOSE 8000
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--no-control-socket", "--workers", "1", "--threads", "2", "--timeout", "60", "--access-logfile", "-", "--error-logfile", "-"]
